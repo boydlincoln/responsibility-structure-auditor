@@ -95,7 +95,7 @@ files.forEach(function (full) {
       while ((m = re.exec(line)) !== null) {
         // 变量引用、表单读取、环境变量不是硬编码凭据
         const looksLikeCode = kind === 'password' &&
-          /String\(|form\.|req\.|process\.env|os\.environ|typeof /.test(line);
+          /String\(|C\.trim\(|document\.getElementById|form\.|req\.|process\.env|os\.environ|typeof /.test(line);
         if (!looksLikeCode) {
           const key = kind + '|' + rel + '|' + (index + 1) + '|' + m[0];
           if (!seen.has(key)) {
