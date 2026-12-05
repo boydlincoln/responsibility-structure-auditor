@@ -93,10 +93,15 @@ files.forEach(function (full) {
       const re = new RegExp(pair[1].source, pair[1].flags);
       let m;
       while ((m = re.exec(line)) !== null) {
-        const key = kind + '|' + rel + '|' + (index + 1) + '|' + m[0];
-        if (!seen.has(key)) {
-          seen.add(key);
-          hits.push({ kind: kind, file: rel, line: index + 1, masked: mask(kind, m[0]) });
+        // 变量引用、表单读取、环境变量不是硬编码凭据
+        const looksLikeCode = kind === 'password' &&
+          /String\(|form\.|req\.|process\.env|os\.environ|typeof /.test(line);
+        if (!looksLikeCode) {
+          const key = kind + '|' + rel + '|' + (index + 1) + '|' + m[0];
+          if (!seen.has(key)) {
+            seen.add(key);
+            hits.push({ kind: kind, file: rel, line: index + 1, masked: mask(kind, m[0]) });
+          }
         }
         if (re.lastIndex === m.index) re.lastIndex++;
       }
