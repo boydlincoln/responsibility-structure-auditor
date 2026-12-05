@@ -1,0 +1,17 @@
+{
+  "name": "resp-graph",
+  "version": "1.1.0",
+  "private": true,
+  "description": "责任结构诊断器：领域无关的责任语法与确定性诊断",
+  "main": "desktop/main.js",
+  "scripts": {
+    "test": "node test/core.test.js",
+    "start": "node scripts/serve.js",
+    "desktop": "node scripts/run-desktop.js",
+    "build:desktop": "node scripts/build-desktop.js"
+  },
+  "devDependencies": {
+    "electron": "^28.3.3",
+    "rcedit": "^4.0.1"
+  }
+}

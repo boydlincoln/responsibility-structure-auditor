@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>责任结构诊断器 · UI 冒烟测试</title>
+  <link rel="stylesheet" href="../assets/styles.css">
+</head>
+<body>
+  <!-- 与 index.html 相同的关键 DOM 结构，用于在浏览器里驱动交互测试 -->
+  <div id="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="6" cy="6" r="2.2"></circle><circle cx="18" cy="6" r="2.2"></circle><circle cx="12" cy="18" r="2.2"></circle></svg></div>
+        <div class="brand-text"><h1>责任结构诊断器</h1><p>UI 冒烟测试</p></div>
+      </div>
+      <nav class="tabs" id="tabs">
+        <button class="tab" data-view="structure" type="button">结构图</button>
+        <button class="tab" data-view="roles" type="button">责任表</button>
+        <button class="tab" data-view="report" type="button">诊断报告</button>
+        <button class="tab" data-view="matrix" type="button">人 × 环节</button>
+        <button class="tab" data-view="acceptance" type="button">验收与评估</button>
+      </nav>
+      <div class="topbar-actions">
+        <button class="btn btn-ghost btn-sm" id="btn-lang" type="button">EN</button>
+        <button class="btn btn-primary" id="btn-new" type="button">＋ 新建任务</button>
+        <button class="btn btn-icon" id="btn-settings" type="button">⚙</button>
+      </div>
+    </header>
+    <div class="layout">
+      <aside class="sidebar">
+        <div class="sidebar-head">
+          <div class="search-wrap"><input type="search" id="task-search" placeholder="搜索任务或领域"></div>
+          <div class="filter-row">
+            <select id="task-filter"><option value="all">全部任务</option><option value="active">进行中</option><option value="done">已完结</option></select>
+            <span class="task-count" id="task-count">0</span>
+          </div>
+        </div>
+        <div class="task-list" id="task-list"></div>
+        <div class="sidebar-foot">
+          <button class="btn btn-ghost" id="btn-samples" type="button">载入示例</button>
+          <button class="btn btn-ghost" id="btn-import" type="button">导入</button>
+          <button class="btn btn-ghost" id="btn-export" type="button">导出</button>
+          <input type="file" id="file-import" accept="application/json,.json" hidden>
+        </div>
+      </aside>
+      <main id="main">
+        <section class="view" id="view-structure" hidden></section>
+        <section class="view" id="view-roles" hidden></section>
+        <section class="view" id="view-report" hidden></section>
+        <section class="view" id="view-matrix" hidden></section>
+        <section class="view" id="view-acceptance" hidden></section>
+      </main>
+    </div>
+    <footer class="statusbar">
+      <span id="status-storage"></span>
+      <span class="status-spacer"></span>
+      <span id="status-acceptance"></span>
+    </footer>
+  </div>
+  <div class="modal-root" id="modal-root" hidden></div>
+  <div class="toast-root" id="toast-root"></div>
+
+  <script src="../js/core.js"></script>
+  <script src="../js/i18n.js"></script>
+  <script src="../js/samples.js"></script>
+  <script src="../js/store.js"></script>
+  <script src="../js/dag.js"></script>
+  <script src="../js/views.js"></script>
+  <script src="../js/app.js"></script>
+  <script>
+    (function () {
+      var errors = [];
+      window.addEventListener('error', function (e) { errors.push(e.message || 'unknown'); });
+      function report(action, extra) {
+        var modal = document.getElementById('modal-root');
+        var info = {
+          action: action,
+          errors: errors,
+          modalOpen: modal ? !modal.hidden : false,
+          modalTitle: modal && !modal.hidden ? (modal.querySelector('h2') || {}).textContent : null,
+          modalButtons: modal && !modal.hidden
+            ? Array.prototype.map.call(modal.querySelectorAll('button'), function (b) { return b.textContent.trim(); }).slice(0, 12)
+            : [],
+          tasks: document.querySelectorAll('.task-item').length,
+          findings: document.querySelectorAll('.finding').length,
+          view: (location.hash || '').replace('#', '')
+        };
+        if (extra) Object.keys(extra).forEach(function (k) { info[k] = extra[k]; });
+        document.body.setAttribute('data-smoke', JSON.stringify(info));
+      }
+
+      window.addEventListener('load', function () {
+        setTimeout(function () {
+          var action = 'report';
+          try {
+            action = new URLSearchParams(location.search).get('action') || 'report';
+          } catch (e) {
+            action = (location.hash || '').replace('#', '') || 'report';
+          }
+          try {
+            if (action === 'settings') {
+              document.getElementById('btn-settings').click();
+              report('settings');
+            } else if (action === 'new') {
+              document.getElementById('btn-new').click();
+              report('new');
+            } else if (action === 'prompt') {
+              document.getElementById('btn-settings').click();
+              setTimeout(function () {
+                var b = document.querySelector('[data-action="open-prompt"]');
+                if (b) b.click();
+                setTimeout(function () {
+                  var g = document.querySelector('[data-action="generate-prompt"]');
+                  if (g) g.click();
+                  setTimeout(function () {
+                    var text = (document.getElementById('p-result') || {}).value || '';
+                    report('prompt', {
+                      promptLength: text.length,
+                      hasSchema: text.indexOf('"stages"') >= 0,
+                      hasConstraint: text.indexOf('禁止自创') >= 0
+                    });
+                  }, 250);
+                }, 300);
+              }, 300);
+            } else if (action === 'new-save') {
+              document.getElementById('btn-new').click();
+              setTimeout(function () {
+                var title = document.getElementById('f-title');
+                var domain = document.getElementById('f-domain');
+                if (title) title.value = '冒烟测试任务';
+                if (domain) domain.value = '测试';
+                var save = document.querySelector('[data-action="save-task"]');
+                if (save) save.click();
+                setTimeout(function () {
+                  report('new-save', {
+                    tasks: document.querySelectorAll('.task-item').length,
+                    firstTitle: (document.querySelector('.task-item-title') || {}).textContent || null,
+                    currentTitle: (document.querySelector('.head-title-row h2') || {}).textContent || null
+                  });
+                }, 400);
+              }, 350);
+            } else if (action === 'duplicate') {
+              document.querySelector('.tab[data-view="roles"]').click();
+              setTimeout(function () {
+                var btn = document.querySelector('[data-action="duplicate-task"]');
+                var had = !!btn;
+                if (btn) btn.click();
+                setTimeout(function () {
+                  report('duplicate', {
+                    hadButton: had,
+                    tasks: document.querySelectorAll('.task-item').length,
+                    currentTitle: (document.querySelector('.head-title-row h2') || {}).textContent || null
+                  });
+                }, 400);
+              }, 250);
+            } else if (action === 'json-import') {
+              document.getElementById('btn-settings').click();
+              setTimeout(function () {
+                document.querySelector('[data-action="open-json"]').click();
+                setTimeout(function () {
+                  document.getElementById('j-input').value = JSON.stringify({
+                    title: 'JSON 导入任务',
+                    domain_tag: '测试',
+                    status: 'active',
+                    stages: ['initiate', 'execute', 'accept'],
+                    nodes: [
+                      { stage: 'initiate', role: 'owner', holder: '张三', status: 'done' },
+                      { stage: 'execute', role: 'owner', holder: '李四', status: 'in_progress' },
+                      { stage: 'accept', role: 'owner', holder: '王五', status: 'not_started' }
+                    ],
+                    edges: []
+                  });
+                  document.querySelector('[data-action="preview-json"]').click();
+                  setTimeout(function () {
+                    var preview = (document.getElementById('j-preview') || {}).textContent || '';
+                    document.querySelector('[data-action="apply-json"]').click();
+                    setTimeout(function () {
+                      report('json-import', {
+                        tasks: document.querySelectorAll('.task-item').length,
+                        previewOk: preview.indexOf('校验通过') >= 0,
+                        currentTitle: (document.querySelector('.head-title-row h2') || {}).textContent || null
+                      });
+                    }, 400);
+                  }, 300);
+                }, 300);
+              }, 300);
+            } else if (action === 'gov-import') {
+              fetch('../samples/foreign-gov.json').then(function (r) { return r.json(); }).then(function (data) {
+                var task = data.tasks.filter(function (t) { return t.id === 'gov-uk-planning'; })[0] || data.tasks[0];
+                document.getElementById('btn-settings').click();
+                setTimeout(function () {
+                  document.querySelector('[data-action="open-json"]').click();
+                  setTimeout(function () {
+                    document.getElementById('j-input').value = JSON.stringify(task);
+                    document.querySelector('[data-action="preview-json"]').click();
+                    setTimeout(function () {
+                      document.querySelector('[data-action="apply-json"]').click();
+                      setTimeout(function () {
+                        document.querySelector('.tab[data-view="structure"]').click();
+                        setTimeout(function () {
+                          report('gov-import', {
+                            tasks: document.querySelectorAll('.task-item').length,
+                            title: (document.querySelector('.head-title-row h2') || {}).textContent || null,
+                            stageLabels: Array.prototype.map.call(
+                              document.querySelectorAll('.dag-row-title'),
+                              function (x) { return x.textContent.trim(); }
+                            )
+                          });
+                        }, 500);
+                      }, 400);
+                    }, 300);
+                  }, 300);
+                }, 300);
+              }).catch(function (e) {
+                report('gov-import', { fetchError: String(e) });
+              });
+            } else if (action === 'lang-en') {
+              var lb = document.getElementById('btn-lang');
+              if (lb) lb.click();
+              setTimeout(function () {
+                report('lang-en', {
+                  lang: document.documentElement.lang,
+                  tab: (document.querySelector('#tabs .tab') || {}).textContent || null,
+                  title: (document.querySelector('.head-title-row h2') || {}).textContent || null,
+                  finding: (document.querySelector('.finding-head h3') || {}).textContent || null,
+                  sample: (document.querySelector('.task-item-title') || {}).textContent || null
+                });
+              }, 500);
+            } else if (action === 'wheel-zoom') {
+              document.querySelector('.tab[data-view="structure"]').click();
+              setTimeout(function () {
+                var wrap = document.querySelector('.dag-scroll');
+                var before = (document.querySelector('.zoom-val') || {}).textContent || null;
+                if (wrap) {
+                  wrap.dispatchEvent(new WheelEvent('wheel', {
+                    deltaY: -120,
+                    clientX: 700,
+                    clientY: 400,
+                    bubbles: true,
+                    cancelable: true
+                  }));
+                }
+                setTimeout(function () {
+                  report('wheel-zoom', {
+                    before: before,
+                    after: (document.querySelector('.zoom-val') || {}).textContent || null
+                  });
+                }, 300);
+              }, 300);
+            } else if (action === 'zen') {
+              document.querySelector('.tab[data-view="structure"]').click();
+              setTimeout(function () {
+                var btn = document.querySelector('[data-action="toggle-zen"]');
+                if (btn) btn.click();
+                setTimeout(function () {
+                  var sidebar = document.querySelector('.sidebar');
+                  var edge = document.querySelector('.edge-panel');
+                  var dag = document.querySelector('.dag-scroll');
+                  var view = document.getElementById('view-structure');
+                  report('zen', {
+                    appZen: document.getElementById('app').classList.contains('is-zen'),
+                    sidebarDisplay: sidebar ? getComputedStyle(sidebar).display : null,
+                    edgeDisplay: edge ? getComputedStyle(edge).display : null,
+                    dagHeight: dag ? Math.round(dag.getBoundingClientRect().height) : null,
+                    viewHeight: view ? Math.round(view.getBoundingClientRect().height) : null
+                  });
+                }, 300);
+              }, 300);
+            } else if (action === 'custom-stage') {
+              document.getElementById('btn-new').click();
+              setTimeout(function () {
+                document.getElementById('f-title').value = '自定义流程测试';
+                var nameInput = document.getElementById('custom-stage-name');
+                if (nameInput) nameInput.value = '招标';
+                var coreSel = document.getElementById('custom-stage-core');
+                if (coreSel) coreSel.value = 'core';
+                var addBtn = document.querySelector('[data-action="stage-add-custom"]');
+                if (addBtn) addBtn.click();
+                setTimeout(function () {
+                  var labels = Array.prototype.map.call(
+                    document.querySelectorAll('#stage-picker .seq-name'),
+                    function (x) { return x.textContent; }
+                  );
+                  document.querySelector('[data-action="save-task"]').click();
+                  setTimeout(function () {
+                    document.querySelector('.tab[data-view="structure"]').click();
+                    setTimeout(function () {
+                      report('custom-stage', {
+                        pickerLabels: labels,
+                        tasks: document.querySelectorAll('.task-item').length,
+                        title: (document.querySelector('.head-title-row h2') || {}).textContent || null,
+                        rows: Array.prototype.map.call(
+                          document.querySelectorAll('.dag-row-title'),
+                          function (x) { return x.textContent.trim(); }
+                        )
+                      });
+                    }, 500);
+                  }, 400);
+                }, 250);
+              }, 350);
+            } else if (action === 'zoom') {
+              document.querySelector('.tab[data-view="structure"]').click();
+              setTimeout(function () {
+                var plus = document.querySelector('[data-action="zoom-in"]');
+                var before = (document.querySelector('.zoom-val') || {}).textContent || null;
+                if (plus) { plus.click(); plus.click(); }
+                setTimeout(function () {
+                  var canvas = document.getElementById('dag-canvas');
+                  report('zoom', {
+                    before: before,
+                    after: (document.querySelector('.zoom-val') || {}).textContent || null,
+                    canvasWidth: canvas ? canvas.style.width : null
+                  });
+                }, 300);
+              }, 300);
+            } else if (action === 'matrix-dept') {
+              document.querySelector('.tab[data-view="matrix"]').click();
+              setTimeout(function () {
+                var btn = document.querySelector('[data-action="matrix-by"][data-value="dept"]');
+                if (btn) btn.click();
+                setTimeout(function () {
+                  report('matrix-dept', {
+                    rows: document.querySelectorAll('#view-matrix .matrix tbody tr').length,
+                    header: (document.querySelector('#view-matrix th.corner') || {}).textContent || null,
+                    eyebrow: (document.querySelector('#view-matrix .eyebrow') || {}).textContent || null,
+                    firstDept: (document.querySelector('#view-matrix .person-name') || {}).textContent || null,
+                    depts: Array.prototype.map.call(
+                      document.querySelectorAll('#view-matrix .person-name'),
+                      function (x) { return x.textContent; }
+                    )
+                  });
+                }, 300);
+              }, 300);
+            } else if (action === 'roles-edit') {
+              document.querySelector('.tab[data-view="roles"]').click();
+              setTimeout(function () {
+                var input = document.querySelector('#view-roles input[data-field="holder"]');
+                if (input) {
+                  input.value = '测试改名';
+                  input.dispatchEvent(new Event('change', { bubbles: true }));
+                }
+                setTimeout(function () {
+                  report('roles-edit', {
+                    holderAfter: (document.querySelector('#view-roles input[data-field="holder"]') || {}).value || null,
+                    firstTaskTitle: (document.querySelector('.task-item-title') || {}).textContent || null
+                  });
+                }, 250);
+              }, 250);
+            } else if (action === 'confirm-edge') {
+              var items = document.querySelectorAll('.task-item');
+              if (items[1]) items[1].click();
+              setTimeout(function () {
+                document.querySelector('.tab[data-view="structure"]').click();
+                setTimeout(function () {
+                  var btn = document.querySelector('#view-structure [data-action="confirm-edge"][data-value="true"]');
+                  var had = !!btn;
+                  if (btn) btn.click();
+                  setTimeout(function () {
+                    var states = Array.prototype.map.call(
+                      document.querySelectorAll('#view-structure .edge-item'),
+                      function (x) { return x.className.replace('edge-item ', ''); }
+                    );
+                    report('confirm-edge', {
+                      hadButton: had,
+                      edgeStates: states,
+                      edgeCount: states.length,
+                      taskTitle: (document.querySelector('.head-title-row h2') || {}).textContent || null
+                    });
+                  }, 400);
+                }, 400);
+              }, 300);
+            } else if (action === 'delete-edge') {
+              var items2 = document.querySelectorAll('.task-item');
+              if (items2[1]) items2[1].click();
+              setTimeout(function () {
+                document.querySelector('.tab[data-view="structure"]').click();
+                setTimeout(function () {
+                  var del = document.querySelector('#view-structure [data-action="delete-edge"]');
+                  var had = !!del;
+                  window.confirm = function () { return true; };
+                  if (del) del.click();
+                  setTimeout(function () {
+                    report('delete-edge', {
+                      hadButton: had,
+                      edgeCount: document.querySelectorAll('#view-structure .edge-item').length
+                    });
+                  }, 400);
+                }, 400);
+              }, 300);
+            } else {
+              report(action);
+            }
+          } catch (err) {
+            report(action, { exception: err.message });
+          }
+        }, 600);
+      });
+    })();
+  </script>
+</body>
+</html>

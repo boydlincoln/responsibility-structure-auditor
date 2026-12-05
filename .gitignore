@@ -1,0 +1,13 @@
+# 依赖与构建产物（不要提交）
+node_modules/
+dist/
+release/
+
+# 本地临时文件
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
+
+# 测试浏览器 profile
+.edge-profile*/
